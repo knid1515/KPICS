@@ -1,1 +1,49 @@
-const CACHE='kpics-v1.0.0';const ASSETS=['./','./index.html','./style.css','./app.js','./database.js','./templates.js','./sample-art.js','./translations.js','./card-editor.js','./export.js','./vendor/qr.js','./vendor/code128.js','./assets/Krunid-Regular.ttf','./assets/Krunid-Bold.ttf','./assets/Myanmar-Regular.ttf','./assets/Myanmar-Bold.ttf','./assets/CJK-Regular.otf','./assets/CJK-Bold.otf','./manifest.json','./icons/icon-192.png','./icons/icon-512.png'];self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('kpics-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;e.respondWith(caches.match(e.request).then(hit=>hit||fetch(e.request).then(r=>{if(r.ok){const copy=r.clone();caches.open(CACHE).then(c=>c.put(e.request,copy))}return r}).catch(()=>e.request.mode==='navigate'?caches.match('./index.html'):Response.error())))});
+/* KPICS 1.0.1 — flat package, network-first navigation */
+const PREFIX = 'kpics-';
+const CACHE = 'kpics-v1.0.1-flat';
+const ROOT = self.registration.scope;
+const INDEX = new URL('index.html', ROOT).href;
+const ASSETS = ['index.html','manifest.json','icon-192.png','icon-512.png'].map(p=>new URL(p,ROOT).href);
+self.addEventListener('install', event => {
+  // Do not depend on obsolete assets/ or vendor/ directories.
+  event.waitUntil((async()=>{
+    const cache=await caches.open(CACHE);
+    await cache.addAll(ASSETS);
+    await self.skipWaiting();
+  })());
+});
+self.addEventListener('activate', event => {
+  event.waitUntil((async()=>{
+    for(const key of await caches.keys()){
+      if(key.startsWith(PREFIX)&&key!==CACHE) await caches.delete(key);
+    }
+    await self.clients.claim();
+  })());
+});
+self.addEventListener('fetch', event => {
+  const req=event.request, url=new URL(req.url);
+  if(req.method!=='GET'||!url.href.startsWith(ROOT))return;
+  if(req.mode==='navigate'){
+    event.respondWith((async()=>{
+      const cache=await caches.open(CACHE);
+      try{
+        const res=await fetch(req,{cache:'no-cache'});
+        if(res.ok){ await cache.put(INDEX,res.clone()); return res; }
+        return res;
+      }catch(err){
+        return (await cache.match(INDEX))||Response.error();
+      }
+    })());
+    return;
+  }
+  // Only cache the assets that belong to the new flat distribution.
+  if(!ASSETS.includes(url.href))return;
+  event.respondWith((async()=>{
+    const cache=await caches.open(CACHE);
+    try{
+      const res=await fetch(req,{cache:'no-cache'});
+      if(res.ok)await cache.put(req,res.clone());
+      return res;
+    }catch(err){return (await cache.match(req))||Response.error()}
+  })());
+});
